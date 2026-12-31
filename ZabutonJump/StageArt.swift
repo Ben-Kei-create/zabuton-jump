@@ -26,30 +26,24 @@ struct StageArt: View {
             objects.translateBy(x: 180, y: 0)
             for (i, p) in game.pads.enumerated() {
                 let py = y(Double(i)*20)
-                if py > -30 && py < h + 30 { cushion(&objects, x: CGFloat(p.x), y: py, color: p.color) }
+                if py > -30 && py < h + 30 { cushion(&objects, x: CGFloat(p.x), y: py, color: p.color, width: CGFloat(p.width)) }
             }
             if let p = game.incoming {
                 if p.kind == .fan { fan(&objects, x: CGFloat(p.x), y: y(game.top) - 23, angle: reducedMotion ? 0 : game.time * 10) }
                 else {
-                    cushion(&objects, x: CGFloat(p.x), y: y(game.top), color: p.color)
+                    cushion(&objects, x: CGFloat(p.x), y: y(game.top), color: p.color, width: CGFloat(p.width))
                     let d: CGFloat = p.velocity > 0 ? -1 : 1
                     for i in 0..<2 {
-                        let yy = y(game.top) - CGFloat(6 + i*7), xx = CGFloat(p.x) + d*64
+                        let yy = y(game.top) - CGFloat(6 + i*7), xx = CGFloat(p.x) + d*CGFloat(p.width/2+10)
                         stroke(&objects, line([(xx,yy),(xx+d*CGFloat(19+i*8),yy)]), Ink.ivory.opacity(0.8), 2.2)
                     }
                 }
             }
-            performer(&objects, x: CGFloat(game.x), y: y(game.y), air: game.airborne, squish: reducedMotion ? 0 : game.squash, rotation: reducedMotion ? 0 : game.rotation, lost: game.mode == .lost)
-            if let n = game.notice {
-                let yy = max(130, y(game.top)-155)
-                let label = Text(n.text).font(.system(size: n.important ? 33 : 23, weight: .black, design: .rounded)).foregroundColor(Ink.ivory)
-                let alpha = min(1, n.life * 4)
-                var layer = c; layer.opacity = alpha
-                let w: CGFloat = n.important ? 194 : 230
-                fill(&layer, Path(roundedRect: CGRect(x: (360-w)/2,y:yy-26,width:w,height:52),cornerRadius: 26), Ink.vermilion.opacity(0.9))
-                stroke(&layer, Path(roundedRect: CGRect(x:(360-w)/2,y:yy-26,width:w,height:52),cornerRadius:26), Ink.gold, 1.5)
-                layer.draw(label, at: CGPoint(x:180,y:yy))
+            if game.airborne && game.mode == .playing {
+                fill(&objects,Path(ellipseIn:CGRect(x:-29,y:y(game.top)-4,width:58,height:8)), Ink.sumi.opacity(0.25))
             }
+            performer(&objects, x: CGFloat(game.x), y: y(game.y), air: game.airborne, squish: reducedMotion ? 0 : game.squash, rotation: reducedMotion ? 0 : game.rotation, lost: game.mode == .lost)
+
         }
         .accessibilityHidden(true)
     }
@@ -64,7 +58,8 @@ struct StageArt: View {
         case 120..<160: world = (0x060D23,0x263953)
         case 160..<200: world = (0x241C49,0x7B3E7B)
         case 200..<250: world = (0xCE8B9E,0xFCECC9)
-        default: world = (0xAC4C36,0xF4CF76)
+        case 250..<300: world = (0xAC4C36,0xF4CF76)
+        default: world = (0x53407A,0xFBE4AD)
         }
         let rect = Path(CGRect(x:0,y:0,width:360,height:h))
         c.fill(rect, with: .linearGradient(Gradient(colors:[Ink.color(world.0),Ink.color(world.1)]),startPoint:.zero,endPoint:CGPoint(x:0,y:h)))
@@ -127,7 +122,9 @@ struct StageArt: View {
         fill(&c,Path(CGRect(x:355,y:0,width:5,height:h)),Ink.sumi.opacity(0.75))
     }
 
-    private func cushion(_ c: inout GraphicsContext, x: CGFloat, y: CGFloat, color: Int) {
+    private func cushion(_ original: inout GraphicsContext, x center: CGFloat, y: CGFloat, color: Int, width: CGFloat) {
+        var c=original; c.translateBy(x:center,y:0); c.scaleBy(x:width/108,y:1)
+        let x: CGFloat = 0
         let swatches: [UInt32] = [0x754F8C,0x286F8D,0xB83E44,0x407A64,0xCC8436]
         let base = Ink.color(swatches[color % swatches.count])
         let p = Path { p in
@@ -152,7 +149,7 @@ struct StageArt: View {
     private func performer(_ c: inout GraphicsContext, x: CGFloat, y: CGFloat, air: Bool, squish: Double, rotation: Double, lost: Bool) {
         var m = c; m.translateBy(x:x,y:y); m.rotate(by:.radians(rotation)); m.scaleBy(x:1+CGFloat(squish)*0.28,y:1-CGFloat(squish)*0.28)
         let skin=Ink.color(0xF5C798), kimono=Ink.color(0x225A78), dark=Ink.color(0x193643)
-        let shadow = Path(ellipseIn:CGRect(x:-31,y:-4,width:62,height:9)); fill(&m,shadow,Ink.sumi.opacity(0.28))
+        let shadow = Path(ellipseIn:CGRect(x:-31,y:-4,width:62,height:9)); if !air { fill(&m,shadow,Ink.sumi.opacity(0.28)) }
         for s in [CGFloat(-1), CGFloat(1)] {
             let sleeve = air ? polygon([(s*10,-43),(s*37,-62),(s*44,-42),(s*21,-19)]) : polygon([(s*11,-44),(s*33,-28),(s*27,-5),(s*9,-10)])
             fillStroke(&m,sleeve,dark,Ink.sumi,2)

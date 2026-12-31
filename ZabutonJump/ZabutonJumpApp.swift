@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main struct ZabutonJumpApp: App {
     var body: some Scene { WindowGroup { MainView().preferredColorScheme(.dark) } }
@@ -20,24 +21,19 @@ struct MainView: View {
                     if session.game.mode == .title { home }
                     else {
                         StageArt(game:session.game,reducedMotion:reduceMotion)
-                            .contentShape(Rectangle()).onTapGesture { session.jump() }
-                        VStack(spacing:0) {
+                        if session.game.mode == .playing && !session.isPaused {
+                            JumpSurface(action:session.jump)
+                                .accessibilityLabel("ジャンプ")
+                                .accessibilityHint("座布団に着地し、扇子を飛び越えます")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction{session.jump()}
+                        }
+                        VStack(spacing:10) {
                             HUD
-                            Spacer()
-                            if session.game.mode == .playing && !session.isPaused {
-                                Button { session.jump() } label: {
-                                    HStack(spacing:12) {
-                                        Image(systemName:"arrow.up").font(.system(size:22,weight:.black))
-                                        Text("とぶ").font(.system(size:26,weight:.black,design:.rounded))
-                                    }.foregroundStyle(Ink.sumi)
-                                        .padding(.horizontal,42).frame(minHeight:65)
-                                        .background(Ink.gold,in:Capsule())
-                                        .overlay(Capsule().strokeBorder(Ink.ivory,lineWidth:1.5))
-                                        .shadow(color:Ink.sumi.opacity(0.48),radius:0,x:0,y:5)
-                                }.buttonStyle(PressStyle()).accessibilityHint("座布団に着地し、扇子を飛び越えます")
-                                Text("画面のどこをタップしてもジャンプ").font(.caption2.weight(.semibold)).foregroundStyle(Ink.ivory).padding(.top,9)
-                            }
-                        }.padding(.horizontal,16).padding(.top,max(50,geometry.safeAreaInsets.top+8)).padding(.bottom,max(28,geometry.safeAreaInsets.bottom+12))
+                            if session.game.mode == .playing { gameplayHint.allowsHitTesting(false) }
+                            Spacer(minLength:0)
+                        }.padding(.horizontal,16).padding(.top,max(50,geometry.safeAreaInsets.top+8))
+                        .padding(.bottom,max(28,geometry.safeAreaInsets.bottom+12))
                         if session.game.mode == .result { result }
                         if session.isPaused { pauseOverlay }
                     }
@@ -63,14 +59,13 @@ struct MainView: View {
                         .accessibilityLabel("設定")
                 }.foregroundStyle(Ink.gold)
                 Spacer(minLength:8)
-                Text("Z A B U T O N   J U M P").font(.system(size:10,weight:.heavy,design:.monospaced)).tracking(1.4).foregroundStyle(Ink.gold)
                 Text("座布団").font(.system(size:min(55,proxy.size.width*0.145),weight:.black,design:.serif)).tracking(1.5)
                 Text("ジャンプ").font(.system(size:min(48,proxy.size.width*0.125),weight:.black,design:.serif)).tracking(2)
                 Image("Hero").resizable().scaledToFit()
-                    .frame(maxHeight:max(140,min(proxy.size.height*0.39,340)))
+                    .frame(height:max(106,min(proxy.size.height*0.30,255)))
                     .clipShape(RoundedRectangle(cornerRadius:18))
                     .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(Ink.gold.opacity(0.8),lineWidth:1.5))
-                    .padding(.horizontal,12).padding(.top,14)
+                    .padding(.horizontal,12).padding(.top,8)
                     .accessibilityHidden(true)
                 HStack(spacing:9){
                     VStack(alignment:.leading,spacing:2){
@@ -79,11 +74,10 @@ struct MainView: View {
                     }
                     Spacer()
                     Text(Game.rank(session.best)).font(.system(size:15,weight:.black,design:.serif)).padding(.horizontal,15).padding(.vertical,9).background(Ink.vermilion.opacity(0.88),in:Capsule())
-                }.padding(.horizontal,14).padding(.vertical,10).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12)).padding(.top,16)
+                }.padding(.horizontal,14).padding(.vertical,10).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12)).padding(.top,10)
                 Spacer(minLength:10)
                 primary("はじめる",icon:"play.fill",action:session.begin)
-                Button {tutorial=true} label:{ Text("遊び方").font(.system(size:14,weight:.bold)).foregroundStyle(Ink.gold).frame(maxWidth:.infinity,minHeight:40) }
-                Text("ひと跳び、ひと笑い。").font(.system(size:10,weight:.medium,design:.serif)).foregroundStyle(Ink.ivory.opacity(0.6))
+                Button {tutorial=true} label:{ Text("遊び方").font(.system(size:14,weight:.bold)).foregroundStyle(Ink.gold).frame(maxWidth:.infinity,minHeight:44) }
             }
             .foregroundStyle(Ink.ivory)
             .padding(.horizontal,24).padding(.top,max(48,proxy.safeAreaInsets.top+15)).padding(.bottom,max(30,proxy.safeAreaInsets.bottom+14))
@@ -96,6 +90,7 @@ struct MainView: View {
             VStack(alignment:.leading,spacing:1) {
                 Text(Game.zone(session.game.score)).font(.system(size:12,weight:.heavy,design:.serif)).tracking(2).foregroundStyle(Ink.gold)
                 Text("最高 \(session.best)枚").font(.system(size:11,weight:.semibold)).foregroundStyle(Ink.ivory)
+                if let target=session.game.nextRank { Text("次：\(target.1) \(target.0)枚").font(.system(size:10,weight:.semibold)).foregroundStyle(Ink.ivory) }
             }.padding(10).background(Ink.sumi.opacity(0.82),in:RoundedRectangle(cornerRadius:11))
             Spacer(minLength:5)
             HStack(alignment:.firstTextBaseline,spacing:3){
@@ -107,6 +102,31 @@ struct MainView: View {
                 .accessibilityLabel("一時停止")
         }
         .opacity(session.game.mode == .result ? 0 : 1)
+        .allowsHitTesting(session.game.mode == .playing)
+        .accessibilityHidden(session.game.mode == .result)
+    }
+    private var gameplayHint: some View {
+        VStack(spacing:6) {
+            if session.game.fanWarning {
+                Label("扇子が来る！ 飛び越えよう",systemImage:"exclamationmark.triangle.fill")
+                    .font(.system(size:14,weight:.black)).foregroundStyle(Ink.sumi)
+                    .padding(.horizontal,14).padding(.vertical,8).background(Ink.gold,in:Capsule())
+            } else if session.game.isPracticing {
+                let ready=session.game.timingReady
+                Text(ready ? "今！タップ" : "練習 \(session.game.score+1)/3 · 座布団を待つ")
+                    .font(.system(size:15,weight:.black)).foregroundStyle(ready ? Ink.sumi : Ink.ivory)
+                    .padding(.horizontal,14).padding(.vertical,8)
+                    .background(ready ? Ink.gold : Ink.sumi.opacity(0.85),in:Capsule())
+            }
+            if let n=session.game.notice {
+                Text(n.text).font(.system(size:n.important ? 17 : 14,weight:.black,design:.rounded))
+                    .foregroundStyle(Ink.ivory).padding(.horizontal,13).padding(.vertical,6)
+                    .background(Ink.sumi.opacity(0.88),in:Capsule())
+            } else if session.game.chain>1 {
+                Text("お見事 ×\(session.game.chain)").font(.caption.weight(.heavy)).foregroundStyle(Ink.gold)
+                    .padding(6).background(Ink.sumi,in:Capsule())
+            }
+        }.frame(maxWidth:.infinity).accessibilityElement(children:.combine)
     }
     private var result: some View {
         ZStack {
@@ -114,10 +134,12 @@ struct MainView: View {
             VStack(spacing:10) {
                 Text(session.record ? "最高記録更新" : "本日の一席").font(.system(size:13,weight:.heavy,design:.serif)).tracking(4).foregroundStyle(Ink.vermilion)
                 Text(session.game.reason?.rawValue ?? "一席終了").font(.system(size:14,weight:.medium)).foregroundStyle(Ink.sumi.opacity(0.8))
+                if !session.game.failureHint.isEmpty { Text(session.game.failureHint).font(.system(size:12,weight:.semibold)).foregroundStyle(Ink.sumi) }
                 HStack(alignment:.firstTextBaseline,spacing:4) {Text("\(session.game.score)").font(.system(size:75,weight:.black,design:.rounded)).monospacedDigit();Text("枚").font(.system(size:22,weight:.black,design:.serif))}.foregroundStyle(Ink.vermilion)
                 Text(Game.rank(session.game.score)).font(.system(size:32,weight:.black,design:.serif)).foregroundStyle(Ink.sumi)
                 Rectangle().fill(Ink.sumi.opacity(0.14)).frame(height:1).padding(.vertical,6)
-                HStack{metric("お見事",session.game.perfectCount);Spacer();metric("扇子回避",session.game.dodgedCount);Spacer();metric("最高",session.best)}
+                HStack{metric("お見事",session.game.perfectCount);Spacer();metric("最大連続",session.game.bestChain);Spacer();metric("最高",session.best)}
+                if let target=session.game.nextRank { Text("次の目標：\(target.1)まであと\(target.0-session.game.score)枚").font(.caption.weight(.bold)).foregroundStyle(Ink.sumi) }
                 primary("もう一席",icon:"arrow.counterclockwise",action:session.begin)
                 Button("寄席へ戻る",action:session.home).font(.system(size:14,weight:.bold)).foregroundStyle(Ink.sumi).frame(minHeight:44)
             }.padding(24).frame(maxWidth:330).background(Ink.ivory,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Ink.gold,lineWidth:2)).padding(16)
@@ -146,7 +168,8 @@ struct MainView: View {
             Label("5枚目から扇子が登場。触れずに飛び越える。",systemImage:"wind")
             Label("中央に着地すると「お見事！」。積み重ねて空へ。",systemImage:"sparkles")
             Spacer()
-            primary("わかった",icon:"checkmark"){tutorial=false}
+            primary("練習する",icon:"play.fill"){tutorial=false;session.practice()}
+            Button("閉じる"){tutorial=false}.frame(maxWidth:.infinity,minHeight:44)
         }.padding(28).foregroundStyle(Ink.ivory).frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.indigo)
     }
     private var settingsSheet: some View {
@@ -169,5 +192,21 @@ struct MainView: View {
 struct PressStyle:ButtonStyle {
     func makeBody(configuration:Configuration)->some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.96:1).opacity(configuration.isPressed ? 0.9:1).animation(.easeOut(duration:0.09),value:configuration.isPressed)
+    }
+}
+
+private struct JumpSurface: UIViewRepresentable {
+    let action: () -> Void
+    func makeUIView(context: Context) -> JumpView {
+        let view=JumpView();view.backgroundColor = .clear
+        view.isMultipleTouchEnabled=false;view.action=action
+        return view
+    }
+    func updateUIView(_ uiView: JumpView, context: Context) { uiView.action=action }
+    final class JumpView: UIView {
+        var action: (() -> Void)?
+        override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?) {
+            super.touchesBegan(touches,with:event);if !touches.isEmpty {action?()}
+        }
     }
 }

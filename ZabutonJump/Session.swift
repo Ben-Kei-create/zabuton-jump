@@ -14,6 +14,7 @@ import QuartzCore
         didSet { UserDefaults.standard.set(haptics, forKey: "zabuton.haptics") }
     }
     @Published private(set) var record = false
+    @Published private(set) var bestChain = UserDefaults.standard.integer(forKey: "zabuton.best.chain")
     var logicalHeight = 640.0
     private var link: CADisplayLink?, previous: CFTimeInterval = 0, accumulated = 0.0
     private let fx = Effects()
@@ -23,8 +24,10 @@ import QuartzCore
         display.preferredFramesPerSecond = 60; display.add(to:.main,forMode:.common); link=display
     }
     func deactivate() { link?.invalidate();link=nil;previous=0;accumulated=0 }
-    func begin() {
-        var next=Game();next.start(seed:UInt64.random(in:1...UInt64.max));game=next;record=false;isPaused=false;previous=0;accumulated=0
+    func begin() { start(practice: !UserDefaults.standard.bool(forKey: "zabuton.coaching.complete")) }
+    func practice() { start(practice: true) }
+    private func start(practice: Bool) {
+        var next=Game();next.start(seed:UInt64.random(in:1...UInt64.max), guided:practice);game=next;record=false;isPaused=false;previous=0;accumulated=0
         fx.prepare()
     }
     func home() { game=Game();isPaused=false;record=false;previous=0;accumulated=0 }
@@ -50,10 +53,13 @@ import QuartzCore
         switch e {
         case .jump: fx.play("jump",sound:sound,haptics:haptics,style:.soft)
         case let .landed(perfect):
+            if game.coaching && game.score>=3 { UserDefaults.standard.set(true,forKey:"zabuton.coaching.complete") }
+            if game.bestChain>bestChain { bestChain=game.bestChain;UserDefaults.standard.set(bestChain,forKey:"zabuton.best.chain") }
             if game.score>best { best=game.score;record=true;UserDefaults.standard.set(best,forKey:"zabuton.best.v1") }
             fx.play(perfect ? "perfect":"land",sound:sound,haptics:haptics,style:perfect ? .rigid:.medium)
         case .dodged: fx.play("fan",sound:sound,haptics:haptics,style:.light)
         case .milestone: fx.play("milestone",sound:sound,haptics:haptics,style:.heavy)
+        case .practiceRetry: fx.play("lose",sound:sound,haptics:haptics,style:.soft)
         case .lost: fx.play("lose",sound:sound,haptics:haptics,style:.heavy)
         }
     }

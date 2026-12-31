@@ -51,6 +51,7 @@ struct MainView: View {
 
     private var home: some View {
         GeometryReader { proxy in
+            let compact = proxy.size.height < 650
             VStack(spacing:0) {
                 HStack {
                     HStack(spacing:6) { Image(systemName:"sparkle").font(.caption);Text("寄席遊戯").font(.caption.weight(.heavy)).tracking(3) }
@@ -59,10 +60,10 @@ struct MainView: View {
                         .accessibilityLabel("設定")
                 }.foregroundStyle(Ink.gold)
                 Spacer(minLength:8)
-                Text("座布団").font(.system(size:min(55,proxy.size.width*0.145),weight:.black,design:.serif)).tracking(1.5)
-                Text("ジャンプ").font(.system(size:min(48,proxy.size.width*0.125),weight:.black,design:.serif)).tracking(2)
+                Text("座布団").font(.system(size:min(compact ? 38 : 55,proxy.size.width*0.145),weight:.black,design:.serif)).tracking(1.5)
+                Text("ジャンプ").font(.system(size:min(compact ? 34 : 48,proxy.size.width*0.125),weight:.black,design:.serif)).tracking(2)
                 Image("Hero").resizable().scaledToFit()
-                    .frame(height:max(106,min(proxy.size.height*0.30,255)))
+                    .frame(height:max(100,min(proxy.size.height*(compact ? 0.21 : 0.30),255)))
                     .clipShape(RoundedRectangle(cornerRadius:18))
                     .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(Ink.gold.opacity(0.8),lineWidth:1.5))
                     .padding(.horizontal,12).padding(.top,8)
@@ -70,7 +71,8 @@ struct MainView: View {
                 HStack(spacing:9){
                     VStack(alignment:.leading,spacing:2){
                         Text("最高記録").font(.system(size:10,weight:.bold)).tracking(1.7).foregroundStyle(Ink.gold)
-                        HStack(alignment:.firstTextBaseline,spacing:3){Text("\(session.best)").font(.system(size:35,weight:.black,design:.rounded)).monospacedDigit();Text("枚").font(.caption.weight(.bold))}
+                        HStack(alignment:.firstTextBaseline,spacing:3){Text("\(session.best)").font(.system(size:compact ? 27 : 35,weight:.black,design:.rounded)).monospacedDigit();Text("枚").font(.caption.weight(.bold))}
+                        Text("連続お見事：\(session.bestChain)").font(.system(size:11,weight:.medium)).foregroundStyle(Ink.ivory.opacity(0.82))
                     }
                     Spacer()
                     Text(Game.rank(session.best)).font(.system(size:15,weight:.black,design:.serif)).padding(.horizontal,15).padding(.vertical,9).background(Ink.vermilion.opacity(0.88),in:Capsule())
@@ -80,7 +82,7 @@ struct MainView: View {
                 Button {tutorial=true} label:{ Text("遊び方").font(.system(size:14,weight:.bold)).foregroundStyle(Ink.gold).frame(maxWidth:.infinity,minHeight:44) }
             }
             .foregroundStyle(Ink.ivory)
-            .padding(.horizontal,24).padding(.top,max(48,proxy.safeAreaInsets.top+15)).padding(.bottom,max(30,proxy.safeAreaInsets.bottom+14))
+            .padding(.horizontal,24).padding(.top,max(compact ? 28 : 48,proxy.safeAreaInsets.top+15)).padding(.bottom,max(compact ? 18 : 30,proxy.safeAreaInsets.bottom+14))
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             .background(LinearGradient(colors:[Ink.sumi,Ink.indigo,Ink.sumi],startPoint:.topLeading,endPoint:.bottomTrailing))
         }
@@ -91,12 +93,12 @@ struct MainView: View {
                 Text(Game.zone(session.game.score)).font(.system(size:12,weight:.heavy,design:.serif)).tracking(2).foregroundStyle(Ink.gold)
                 Text("最高 \(session.best)枚").font(.system(size:11,weight:.semibold)).foregroundStyle(Ink.ivory)
                 if let target=session.game.nextRank { Text("次：\(target.1) \(target.0)枚").font(.system(size:10,weight:.semibold)).foregroundStyle(Ink.ivory) }
-            }.padding(10).background(Ink.sumi.opacity(0.82),in:RoundedRectangle(cornerRadius:11))
+            }.padding(10).background(Ink.sumi.opacity(0.82),in:RoundedRectangle(cornerRadius:11)).allowsHitTesting(false)
             Spacer(minLength:5)
             HStack(alignment:.firstTextBaseline,spacing:3){
                 Text("\(session.game.score)").font(.system(size:49,weight:.black,design:.rounded)).monospacedDigit()
                 Text("枚").font(.system(size:14,weight:.heavy))
-            }.foregroundStyle(Ink.ivory).shadow(color:.black.opacity(0.8),radius:2,y:2).accessibilityLabel("\(session.game.score) 枚")
+            }.foregroundStyle(Ink.ivory).shadow(color:.black.opacity(0.8),radius:2,y:2).accessibilityLabel("\(session.game.score) 枚").allowsHitTesting(false)
             Spacer(minLength:5)
             Button { session.pause() } label:{Image(systemName:"pause.fill").font(.system(size:18,weight:.black)).frame(width:46,height:46).foregroundStyle(Ink.ivory).background(Ink.sumi.opacity(0.84),in:Circle()).overlay(Circle().strokeBorder(Ink.gold,lineWidth:1))}
                 .accessibilityLabel("一時停止")
@@ -164,7 +166,7 @@ struct MainView: View {
     private var tutorialSheet: some View {
         VStack(alignment:.leading,spacing:15) {
             Text("一席の遊び方").font(.system(size:28,weight:.black,design:.serif)).foregroundStyle(Ink.gold)
-            Label("左右から座布団。タイミングよく跳んで乗る。",systemImage:"square.stack.3d.up.fill")
+            Label("画面をタップして跳び、座布団に乗る。",systemImage:"square.stack.3d.up.fill")
             Label("5枚目から扇子が登場。触れずに飛び越える。",systemImage:"wind")
             Label("中央に着地すると「お見事！」。積み重ねて空へ。",systemImage:"sparkles")
             Spacer()
@@ -200,11 +202,13 @@ private struct JumpSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> JumpView {
         let view=JumpView();view.backgroundColor = .clear
         view.isMultipleTouchEnabled=false;view.action=action
+        view.isAccessibilityElement=true;view.accessibilityLabel="ジャンプ";view.accessibilityTraits = .button
         return view
     }
     func updateUIView(_ uiView: JumpView, context: Context) { uiView.action=action }
     final class JumpView: UIView {
         var action: (() -> Void)?
+        override func accessibilityActivate() -> Bool { action?(); return true }
         override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?) {
             super.touchesBegan(touches,with:event);if !touches.isEmpty {action?()}
         }

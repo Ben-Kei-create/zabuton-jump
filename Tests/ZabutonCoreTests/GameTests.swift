@@ -142,6 +142,18 @@ final class GameTests: XCTestCase {
         XCTAssertTrue(Game.LandingTiming.early.hint.contains("遅く"))
         XCTAssertTrue(Game.LandingTiming.late.hint.contains("早く"))
     }
+    func testRecordChaseSnapshotAndCrossing() {
+        let chase=RecordChase(previousBest:8)
+        XCTAssertEqual(chase.remaining(score:0),9)
+        XCTAssertEqual(chase.remaining(score:8),1)
+        XCTAssertFalse(chase.crosses(score:8))
+        XCTAssertTrue(chase.crosses(score:9))
+        XCTAssertNil(chase.remaining(score:9))
+        XCTAssertFalse(chase.crosses(score:10))
+        XCTAssertNil(RecordChase(previousBest:0).remaining(score:0))
+        XCTAssertFalse(RecordChase(previousBest:0).crosses(score:1))
+        XCTAssertNil(RecordChase(previousBest:Int.max).remaining(score:0))
+    }
     func testMalformedReplayRejected() {
         XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[4,3],endTick:5,score:0)))
         XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[5],endTick:5,score:0)))

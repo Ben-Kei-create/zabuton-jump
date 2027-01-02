@@ -25,6 +25,8 @@ import QuartzCore
     private var activeSeed: UInt64=1, ticks=0, taps:[Int]=[]
     private var cursor:ReplayCursor?
     private var replayOverflow=false
+    private var recordChase=RecordChase(previousBest:0)
+    private var recordFlashUntil=0.0
     var logicalHeight = 640.0
     init() {
         refreshDaily()
@@ -38,6 +40,11 @@ import QuartzCore
         dailyBest=dailyRecords[dailyCourse.day] ?? 0
     }
     var displayedBest:Int { activeDay.map{dailyRecords[$0.day] ?? 0} ?? best }
+    var recordRemaining:Int? {
+        guard !watchingReplay else{return nil}
+        return recordChase.remaining(score:game.score)
+    }
+    var celebratingRecord:Bool { !watchingReplay && game.time<recordFlashUntil }
     func daily() { refreshDaily(); start(practice:false,day:dailyCourse) }
     func retry() {
         if let day=activeDay {start(practice:false,day:day)}
@@ -61,10 +68,11 @@ import QuartzCore
     private func start(practice: Bool,day:DailyCourse?=nil,seed:UInt64?=nil) {
         activeDay=day; activeSeed=seed ?? day?.seed ?? UInt64.random(in:1...UInt64.max)
         ticks=0;taps=[];cursor=nil;watchingReplay=false;replayOverflow=false;replayMismatch=false
+        recordChase=RecordChase(previousBest:displayedBest);recordFlashUntil=0
         var next=Game();next.start(seed:activeSeed, guided:practice,daily:day != nil);game=next;record=false;isPaused=false;previous=0;accumulated=0
         fx.prepare()
     }
-    func home() { game=Game();isPaused=false;record=false;previous=0;accumulated=0;cursor=nil;watchingReplay=false;replayMismatch=false;activeDay=nil;refreshDaily() }
+    func home() { game=Game();isPaused=false;record=false;previous=0;accumulated=0;cursor=nil;watchingReplay=false;replayMismatch=false;activeDay=nil;recordChase=RecordChase(previousBest:0);recordFlashUntil=0;refreshDaily() }
     func pause() { if game.mode == .playing || game.mode == .lost { isPaused=true } }
     func resume() { if replayMismatch {home();return};previous=0;accumulated=0;isPaused=false }
     func jump() {
@@ -106,6 +114,7 @@ import QuartzCore
         switch e {
         case .jump: fx.play("jump",sound:sound,haptics:haptics,style:.soft)
         case let .landed(perfect):
+            if recordChase.crosses(score:game.score) { recordFlashUntil=game.time+1.1 }
             if game.coaching && game.score>=3 { UserDefaults.standard.set(true,forKey:"zabuton.coaching.complete") }
             if let day=activeDay {
                 if game.score>(dailyRecords[day.day] ?? 0) {

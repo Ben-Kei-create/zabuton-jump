@@ -167,6 +167,19 @@ public struct Game {
     public static func zone(_ n: Int) -> String { zones.last(where: {$0.0 <= n})?.1 ?? "寄席" }
 }
 
+// Snapshot the prior record once per run. The goal must not move while playing.
+public struct RecordChase: Equatable {
+    public let previousBest:Int
+    public init(previousBest:Int) { self.previousBest=max(0,previousBest) }
+    public func remaining(score:Int)->Int? {
+        guard previousBest>0,previousBest<Int.max,score<=previousBest else{return nil}
+        return previousBest-max(0,score)+1
+    }
+    public func crosses(score:Int)->Bool {
+        previousBest>0 && score>previousBest && score-previousBest==1
+    }
+}
+
 // Stable calendar and seed, independent of locale and Swift's randomized Hasher.
 public struct DailyCourse: Equatable, Codable {
     public let day: String

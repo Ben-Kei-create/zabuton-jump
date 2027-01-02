@@ -108,7 +108,10 @@ struct MainView: View {
         HStack(alignment:.top) {
             VStack(alignment:.leading,spacing:1) {
                 Text(Game.zone(session.game.score)).font(.system(size:12,weight:.heavy,design:.serif)).tracking(2).foregroundStyle(Ink.gold)
-                Text(session.watchingReplay ? "REPLAY" : session.activeDay != nil ? "日替わり \(session.displayedBest)枚" : "最高 \(session.best)枚").font(.system(size:11,weight:.semibold)).foregroundStyle(Ink.ivory)
+                Text(recordHUDText).font(.system(size:11,weight:session.celebratingRecord ? .heavy : .semibold))
+                    .monospacedDigit().foregroundStyle(session.celebratingRecord ? Ink.gold : Ink.ivory)
+                    .accessibilityLabel(recordHUDText)
+                    .lineLimit(1).minimumScaleFactor(0.85)
                 if let target=session.game.nextRank { Text("次：\(target.1) \(target.0)枚").font(.system(size:10,weight:.semibold)).foregroundStyle(Ink.ivory) }
             }.padding(10).background(Ink.sumi.opacity(0.82),in:RoundedRectangle(cornerRadius:11)).allowsHitTesting(false)
             Spacer(minLength:5)
@@ -123,6 +126,16 @@ struct MainView: View {
         .opacity(session.game.mode == .result ? 0 : 1)
         .allowsHitTesting(session.game.mode == .playing)
         .accessibilityHidden(session.game.mode == .result)
+    }
+    private var recordHUDText:String {
+        if session.watchingReplay {return "REPLAY"}
+        if session.celebratingRecord {
+            return session.activeDay != nil ? "日替わり新記録！" : "自己新記録！"
+        }
+        if let remaining=session.recordRemaining {
+            return session.activeDay != nil ? "日替り あと\(remaining)枚" : "新記録まで \(remaining)枚"
+        }
+        return session.activeDay != nil ? "日替わり \(session.displayedBest)枚" : "最高 \(session.best)枚"
     }
     private var gameplayHint: some View {
         VStack(spacing:6) {

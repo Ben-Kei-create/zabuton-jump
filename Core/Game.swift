@@ -11,6 +11,20 @@ public struct Game {
     public enum Event: Equatable { case jump, landed(perfect: Bool), dodged, milestone(Int), practiceRetry, lost(Reason) }
     public struct Pad: Equatable { public var x: Double; public var color: Int; public var width: Double }
     public struct Incoming: Equatable { public var kind: Kind; public var x, velocity: Double; public var color: Int; public var width: Double; public var passed = false }
+    public enum LandingTiming: Equatable {
+        case perfect, early, late
+        public static func at(x:Double, velocity:Double)->Self {
+            if abs(x)<=11 { return .perfect }
+            return x*velocity<0 ? .early : .late
+        }
+        public var hint:String {
+            switch self {
+            case .perfect: return "お見事！"
+            case .early: return "着地成功 · 次は少し遅く"
+            case .late: return "着地成功 · 次は少し早く"
+            }
+        }
+    }
     public struct Notice: Equatable { public var text: String; public var life: Double; public var important: Bool }
     public struct Level: Equatable {
         public let name: String, speed: Double, width: Double, rest: Double, fans: Int
@@ -39,6 +53,7 @@ public struct Game {
     public private(set) var coaching = false, failureHint = ""
     private var wait = 0.7, buffer = 0.0, deathTime = 0.0, fans = 0, attemptedJump = false
     private var rng: UInt64 = 1
+    private var dailyPattern = false
     public var score: Int { pads.count }
     public var top: Double { Double(score) * Self.padHeight }
     public var level: Level { Level.at(score) }
@@ -52,8 +67,8 @@ public struct Game {
         return untilCenter >= 0.46 && untilCenter <= 0.79
     }
     public init() {}
-    public mutating func start(seed: UInt64, guided: Bool = false) {
-        self = Game(); rng = max(1, seed); mode = .playing; coaching = guided
+    public mutating func start(seed: UInt64, guided: Bool = false, daily:Bool = false) {
+        self = Game(); rng = max(1, seed); mode = .playing; coaching = guided; dailyPattern=daily
     }
     private mutating func random() -> Double { rng = 2862933555777941757 &* rng &+ 3037000493; return Double(rng >> 11) / 9007199254740992.0 }
     public mutating func jump() -> [Event] {
@@ -65,7 +80,7 @@ public struct Game {
     }
     private mutating func spawn() {
         let n = score, tuning = level
-        let side: Double = n < 3 ? 1 : (n < 20 ? (n%2==0 ? 1 : -1) : (random() < 0.5 ? -1 : 1))
+        let side: Double = dailyPattern ? (random() < 0.5 ? -1 : 1) : (n < 3 ? 1 : (n < 20 ? (n%2==0 ? 1 : -1) : (random() < 0.5 ? -1 : 1)))
         let fan = fans < tuning.fans
         let speed = fan ? max(235,min(320,tuning.speed+32)) : tuning.speed
         // The wide first blocks are intentionally slower and the entry distance is fixed.
@@ -76,7 +91,8 @@ public struct Game {
     private mutating func say(_ text: String, important: Bool = false) { notice = Notice(text:text, life:important ? 1.45 : 0.85, important:important) }
     private mutating func land(_ pad: Incoming) -> [Event] {
         pads.append(Pad(x:pad.x,color:pad.color,width:pad.width)); incoming=nil; y=top; vy=0; airborne=false; squash=0.34; fans=0
-        let mid=abs(pad.x)<=11
+        let timing=LandingTiming.at(x:pad.x,velocity:pad.velocity)
+        let mid=timing == .perfect
         chain=mid ? chain+1 : 0
         bestChain=max(bestChain,chain)
         if mid { perfectCount += 1 }
@@ -85,7 +101,8 @@ public struct Game {
         if coaching && score==3 { say("練習完了！",important:true) }
         else if Self.ranks.contains(where:{$0.0==score}) { say("昇段・"+Self.rank(score),important:true); events.append(.milestone(score)) }
         else if score%10==0 { say("\(score)枚！",important:true); events.append(.milestone(score)) }
-        else if mid { say(chain>1 ? "お見事 ×\(chain)" : "お見事！") }
+        else if mid { say(chain>1 ? "お見事 ×\(chain)" : timing.hint) }
+        else { say(timing.hint) }
         if buffer>0 && !isPracticing { events += jump() }
         return events
     }
@@ -148,4 +165,75 @@ public struct Game {
     public static let zones: [(Int, String)] = [(0,"寄席"),(30,"青空"),(50,"夕焼け"),(80,"夜空"),(120,"宇宙"),(160,"天の川"),(200,"極楽"),(250,"黄金の空"),(300,"天の高座")]
     public static func rank(_ n: Int) -> String { ranks.last(where: {$0.0 <= n})?.1 ?? "見習い" }
     public static func zone(_ n: Int) -> String { zones.last(where: {$0.0 <= n})?.1 ?? "寄席" }
+}
+
+// Snapshot the prior record once per run. The goal must not move while playing.
+public struct RecordChase: Equatable {
+    public let previousBest:Int
+    public init(previousBest:Int) { self.previousBest=max(0,previousBest) }
+    public func remaining(score:Int)->Int? {
+        guard previousBest>0,previousBest<Int.max,score<=previousBest else{return nil}
+        return previousBest-max(0,score)+1
+    }
+    public func crosses(score:Int)->Bool {
+        previousBest>0 && score>previousBest && score-previousBest==1
+    }
+}
+
+// Stable calendar and seed, independent of locale and Swift's randomized Hasher.
+public struct DailyCourse: Equatable, Codable {
+    public let day: String
+    public var seed: UInt64 {
+        day.utf8.reduce(14695981039346656037) { ($0 ^ UInt64($1)) &* 1099511628211 }
+    }
+    public static func at(_ date: Date = Date()) -> DailyCourse {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=TimeZone(secondsFromGMT:9*3600)!
+        let c=calendar.dateComponents([.year,.month,.day],from:date)
+        return DailyCourse(day:String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!))
+    }
+    public init(day:String) { self.day=day }
+}
+
+public struct RunReplay: Codable, Equatable {
+    public static let version=1
+    public static let maxTicks=864_000
+    public static let maxInputs=20_000
+    public let format:Int
+    public let seed:UInt64
+    public let guided:Bool
+    public let day:String?
+    public let jumps:[Int]
+    public let endTick:Int
+    public let score:Int
+    public init(seed:UInt64,guided:Bool,day:String?,jumps:[Int],endTick:Int,score:Int) {
+        format=Self.version;self.seed=seed;self.guided=guided;self.day=day;self.jumps=jumps;self.endTick=endTick;self.score=score
+    }
+    public var valid:Bool {
+        format==Self.version && (1...Self.maxTicks).contains(endTick) && score>=0 &&
+        jumps.count<=Self.maxInputs && jumps.allSatisfy{(0..<endTick).contains($0)} &&
+        zip(jumps,jumps.dropFirst()).allSatisfy{$0.0<=$0.1}
+    }
+}
+
+// The recorded tap is applied BEFORE its simulation tick, including buffered
+// airborne taps. No wall-clock timing or rendering size affects game rules.
+public struct ReplayCursor {
+    public let replay:RunReplay
+    public private(set) var tick=0
+    private var nextInput=0
+    public init?(_ replay:RunReplay) {
+        guard replay.valid else{return nil}
+        self.replay=replay
+    }
+    public mutating func advance(_ game:inout Game,height:Double=640)->[Game.Event] {
+        guard tick<replay.endTick, game.mode != .result else{return []}
+        var events:[Game.Event]=[]
+        while nextInput<replay.jumps.count && replay.jumps[nextInput]==tick {
+            events += game.jump();nextInput+=1
+        }
+        events += game.step(height:height);tick+=1
+        return events
+    }
+    public var finished:Bool { tick>=replay.endTick }
 }

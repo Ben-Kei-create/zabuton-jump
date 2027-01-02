@@ -11,6 +11,7 @@ struct MainView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tutorial=false
     @State private var settings=false
+    @State private var ranks=false
 
     var body: some View {
         GeometryReader { geometry in
@@ -21,7 +22,7 @@ struct MainView: View {
                     if session.game.mode == .title { home }
                     else {
                         StageArt(game:session.game,reducedMotion:reduceMotion)
-                        if session.game.mode == .playing && !session.isPaused {
+                        if session.game.mode == .playing && !session.isPaused && !session.watchingReplay {
                             JumpSurface(action:session.jump)
                                 .accessibilityLabel("ジャンプ")
                                 .accessibilityHint("座布団に着地し、扇子を飛び越えます")
@@ -44,9 +45,10 @@ struct MainView: View {
         }.ignoresSafeArea()
         .onAppear{session.activate()}
         .onDisappear{session.deactivate()}
-        .onChange(of:phase){_,new in if new != .active {session.pause()}}
+        .onChange(of:phase){_,new in if new != .active {session.pause()} else {session.refreshDaily()}}
         .sheet(isPresented:$tutorial){tutorialSheet.presentationDetents([.medium,.large])}
         .sheet(isPresented:$settings){settingsSheet.presentationDetents([.medium])}
+        .sheet(isPresented:$ranks){rankSheet.presentationDetents([.large])}
     }
 
     private var home: some View {
@@ -63,7 +65,7 @@ struct MainView: View {
                 Text("座布団").font(.system(size:min(compact ? 38 : 55,proxy.size.width*0.145),weight:.black,design:.serif)).tracking(1.5)
                 Text("ジャンプ").font(.system(size:min(compact ? 34 : 48,proxy.size.width*0.125),weight:.black,design:.serif)).tracking(2)
                 Image("Hero").resizable().scaledToFit()
-                    .frame(height:max(100,min(proxy.size.height*(compact ? 0.21 : 0.30),255)))
+                    .frame(height:max(100,min(proxy.size.height*(compact ? 0.16 : 0.22),255)))
                     .clipShape(RoundedRectangle(cornerRadius:18))
                     .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(Ink.gold.opacity(0.8),lineWidth:1.5))
                     .padding(.horizontal,12).padding(.top,8)
@@ -79,7 +81,22 @@ struct MainView: View {
                 }.padding(.horizontal,14).padding(.vertical,10).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12)).padding(.top,10)
                 Spacer(minLength:10)
                 primary("はじめる",icon:"play.fill",action:session.begin)
-                Button {tutorial=true} label:{ Text("遊び方").font(.system(size:14,weight:.bold)).foregroundStyle(Ink.gold).frame(maxWidth:.infinity,minHeight:44) }
+                Button(action:session.daily) {
+                    HStack {
+                        Image(systemName:"calendar").font(.system(size:15,weight:.bold))
+                        Text("日替わりの一席").font(.system(size:17,weight:.black,design:.serif))
+                        Spacer()
+                        Text("最高 \(session.dailyBest)枚").font(.system(size:12,weight:.bold)).monospacedDigit()
+                    }.foregroundStyle(Ink.ivory).padding(.horizontal,13).frame(minHeight:44)
+                    .background(Ink.indigo,in:RoundedRectangle(cornerRadius:10))
+                    .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(Ink.gold.opacity(0.75)))
+                }.padding(.top,8).buttonStyle(PressStyle())
+                HStack(spacing:6) {
+                    Button("遊び方"){tutorial=true}
+                    Button("段位表"){ranks=true}
+                    if session.lastReplay != nil {Button("REPLAY",action:session.replay)}
+                }.font(.system(size:13,weight:.bold)).foregroundStyle(Ink.gold)
+                 .buttonStyle(.borderless).frame(minHeight:40)
             }
             .foregroundStyle(Ink.ivory)
             .padding(.horizontal,24).padding(.top,max(compact ? 28 : 48,proxy.safeAreaInsets.top+15)).padding(.bottom,max(compact ? 18 : 30,proxy.safeAreaInsets.bottom+14))
@@ -91,7 +108,10 @@ struct MainView: View {
         HStack(alignment:.top) {
             VStack(alignment:.leading,spacing:1) {
                 Text(Game.zone(session.game.score)).font(.system(size:12,weight:.heavy,design:.serif)).tracking(2).foregroundStyle(Ink.gold)
-                Text("最高 \(session.best)枚").font(.system(size:11,weight:.semibold)).foregroundStyle(Ink.ivory)
+                Text(recordHUDText).font(.system(size:11,weight:session.celebratingRecord ? .heavy : .semibold))
+                    .monospacedDigit().foregroundStyle(session.celebratingRecord ? Ink.gold : Ink.ivory)
+                    .accessibilityLabel(recordHUDText)
+                    .lineLimit(1).minimumScaleFactor(0.85)
                 if let target=session.game.nextRank { Text("次：\(target.1) \(target.0)枚").font(.system(size:10,weight:.semibold)).foregroundStyle(Ink.ivory) }
             }.padding(10).background(Ink.sumi.opacity(0.82),in:RoundedRectangle(cornerRadius:11)).allowsHitTesting(false)
             Spacer(minLength:5)
@@ -106,6 +126,16 @@ struct MainView: View {
         .opacity(session.game.mode == .result ? 0 : 1)
         .allowsHitTesting(session.game.mode == .playing)
         .accessibilityHidden(session.game.mode == .result)
+    }
+    private var recordHUDText:String {
+        if session.watchingReplay {return "REPLAY"}
+        if session.celebratingRecord {
+            return session.activeDay != nil ? "日替わり新記録！" : "自己新記録！"
+        }
+        if let remaining=session.recordRemaining {
+            return session.activeDay != nil ? "日替り あと\(remaining)枚" : "新記録まで \(remaining)枚"
+        }
+        return session.activeDay != nil ? "日替わり \(session.displayedBest)枚" : "最高 \(session.best)枚"
     }
     private var gameplayHint: some View {
         VStack(spacing:6) {
@@ -122,7 +152,7 @@ struct MainView: View {
             }
             if let n=session.game.notice {
                 Text(n.text).font(.system(size:n.important ? 17 : 14,weight:.black,design:.rounded))
-                    .foregroundStyle(Ink.ivory).padding(.horizontal,13).padding(.vertical,6)
+                    .foregroundStyle(n.text.hasPrefix("お見事") ? Ink.gold : Ink.ivory).padding(.horizontal,13).padding(.vertical,6)
                     .background(Ink.sumi.opacity(0.88),in:Capsule())
             } else if session.game.chain>1 {
                 Text("お見事 ×\(session.game.chain)").font(.caption.weight(.heavy)).foregroundStyle(Ink.gold)
@@ -134,15 +164,23 @@ struct MainView: View {
         ZStack {
             Ink.sumi.opacity(0.73).ignoresSafeArea()
             VStack(spacing:10) {
-                Text(session.record ? "最高記録更新" : "本日の一席").font(.system(size:13,weight:.heavy,design:.serif)).tracking(4).foregroundStyle(Ink.vermilion)
+                Text(session.watchingReplay ? "REPLAY 終了" : session.record ? "最高記録更新" : session.activeDay != nil ? "日替わりの一席" : "本日の一席").font(.system(size:13,weight:.heavy,design:.serif)).tracking(4).foregroundStyle(Ink.vermilion)
                 Text(session.game.reason?.rawValue ?? "一席終了").font(.system(size:14,weight:.medium)).foregroundStyle(Ink.sumi.opacity(0.8))
                 if !session.game.failureHint.isEmpty { Text(session.game.failureHint).font(.system(size:12,weight:.semibold)).foregroundStyle(Ink.sumi) }
                 HStack(alignment:.firstTextBaseline,spacing:4) {Text("\(session.game.score)").font(.system(size:75,weight:.black,design:.rounded)).monospacedDigit();Text("枚").font(.system(size:22,weight:.black,design:.serif))}.foregroundStyle(Ink.vermilion)
                 Text(Game.rank(session.game.score)).font(.system(size:32,weight:.black,design:.serif)).foregroundStyle(Ink.sumi)
                 Rectangle().fill(Ink.sumi.opacity(0.14)).frame(height:1).padding(.vertical,6)
-                HStack{metric("お見事",session.game.perfectCount);Spacer();metric("最大連続",session.game.bestChain);Spacer();metric("最高",session.best)}
+                HStack{metric("お見事",session.game.perfectCount);Spacer();metric("最大連続",session.game.bestChain);Spacer();metric("最高",session.displayedBest)}
                 if let target=session.game.nextRank { Text("次の目標：\(target.1)まであと\(target.0-session.game.score)枚").font(.caption.weight(.bold)).foregroundStyle(Ink.sumi) }
-                primary("もう一席",icon:"arrow.counterclockwise",action:session.begin)
+                if let day=session.activeDay {Text(day.day+" · 日本時間").font(.caption2).foregroundStyle(Ink.sumi)}
+                if session.watchingReplay {
+                    primary("もう一度見る",icon:"arrow.counterclockwise",action:session.replay)
+                } else {
+                    primary("もう一席",icon:"arrow.counterclockwise",action:session.retry)
+                    if session.lastReplay != nil {
+                        Button("REPLAY",action:session.replay).font(.system(size:13,weight:.black)).foregroundStyle(Ink.vermilion).frame(minHeight:36)
+                    }
+                }
                 Button("寄席へ戻る",action:session.home).font(.system(size:14,weight:.bold)).foregroundStyle(Ink.sumi).frame(minHeight:44)
             }.padding(24).frame(maxWidth:330).background(Ink.ivory,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Ink.gold,lineWidth:2)).padding(16)
         }
@@ -155,8 +193,8 @@ struct MainView: View {
             Ink.sumi.opacity(0.80).ignoresSafeArea()
             VStack(spacing:14){
                 Text("中入り").font(.system(size:39,weight:.black,design:.serif)).foregroundStyle(Ink.ivory)
-                Text("一息つきましょう").font(.callout).foregroundStyle(Ink.gold)
-                primary("つづける",icon:"play.fill",action:session.resume)
+                Text(session.replayMismatch ? "記録を再現できませんでした" : "一息つきましょう").font(.callout).foregroundStyle(Ink.gold)
+                primary(session.replayMismatch ? "寄席へ戻る" : "つづける",icon:"play.fill",action:session.resume)
                 Toggle("効果音",isOn:$session.sound).tint(Ink.vermilion)
                 Toggle("触覚",isOn:$session.haptics).tint(Ink.vermilion)
                 Button("寄席へ戻る（この一席を終了）",action:session.home).font(.footnote.weight(.semibold)).frame(minHeight:44)
@@ -173,6 +211,27 @@ struct MainView: View {
             primary("練習する",icon:"play.fill"){tutorial=false;session.practice()}
             Button("閉じる"){tutorial=false}.frame(maxWidth:.infinity,minHeight:44)
         }.padding(28).foregroundStyle(Ink.ivory).frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.indigo)
+    }
+    private var rankSheet: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("昇段の道").font(.system(size:28,weight:.black,design:.serif)).foregroundStyle(Ink.gold)
+            Text("通常の最高記録で段位が決まります。").font(.footnote)
+            ScrollView {
+                VStack(spacing:8) {
+                    ForEach(Game.ranks.indices,id:\.self) { index in
+                        let rank=Game.ranks[index]
+                        HStack {
+                            Image(systemName:session.best>=rank.0 ? "checkmark.seal.fill":"lock")
+                            Text(rank.1).font(.system(.body,design:.serif).weight(.bold))
+                            Spacer()
+                            Text("\(rank.0)枚").monospacedDigit()
+                        }.foregroundStyle(session.best>=rank.0 ? Ink.ivory : Ink.ivory.opacity(0.5))
+                         .padding(12).background(Ink.sumi.opacity(0.7),in:RoundedRectangle(cornerRadius:8))
+                    }
+                }
+            }
+            primary("閉じる",icon:"checkmark"){ranks=false}
+        }.padding(24).foregroundStyle(Ink.ivory).frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.indigo)
     }
     private var settingsSheet: some View {
         VStack(alignment:.leading,spacing:18) {

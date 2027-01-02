@@ -86,7 +86,7 @@ struct MainView: View {
                         Image(systemName:"calendar").font(.system(size:15,weight:.bold))
                         Text("日替わりの一席").font(.system(size:17,weight:.black,design:.serif))
                         Spacer()
-                        Text("最高 (session.dailyBest)枚").font(.system(size:12,weight:.bold)).monospacedDigit()
+                        Text("最高 \(session.dailyBest)枚").font(.system(size:12,weight:.bold)).monospacedDigit()
                     }.foregroundStyle(Ink.ivory).padding(.horizontal,13).frame(minHeight:44)
                     .background(Ink.indigo,in:RoundedRectangle(cornerRadius:10))
                     .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(Ink.gold.opacity(0.75)))
@@ -139,7 +139,7 @@ struct MainView: View {
             }
             if let n=session.game.notice {
                 Text(n.text).font(.system(size:n.important ? 17 : 14,weight:.black,design:.rounded))
-                    .foregroundStyle(Ink.ivory).padding(.horizontal,13).padding(.vertical,6)
+                    .foregroundStyle(n.text.hasPrefix("お見事") ? Ink.gold : Ink.ivory).padding(.horizontal,13).padding(.vertical,6)
                     .background(Ink.sumi.opacity(0.88),in:Capsule())
             } else if session.game.chain>1 {
                 Text("お見事 ×\(session.game.chain)").font(.caption.weight(.heavy)).foregroundStyle(Ink.gold)

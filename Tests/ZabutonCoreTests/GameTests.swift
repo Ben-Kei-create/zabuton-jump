@@ -132,6 +132,16 @@ final class GameTests: XCTestCase {
         XCTAssertEqual(copy.pads,original.pads);XCTAssertEqual(copy.reason,original.reason)
         XCTAssertEqual(copy.perfectCount,original.perfectCount)
     }
+    func testLandingTimingInBothDirections() {
+        XCTAssertEqual(Game.LandingTiming.at(x:11,velocity:-200),.perfect)
+        XCTAssertEqual(Game.LandingTiming.at(x:-11,velocity:200),.perfect)
+        XCTAssertEqual(Game.LandingTiming.at(x:12,velocity:-200),.early)
+        XCTAssertEqual(Game.LandingTiming.at(x:-12,velocity:200),.early)
+        XCTAssertEqual(Game.LandingTiming.at(x:12,velocity:200),.late)
+        XCTAssertEqual(Game.LandingTiming.at(x:-12,velocity:-200),.late)
+        XCTAssertTrue(Game.LandingTiming.early.hint.contains("遅く"))
+        XCTAssertTrue(Game.LandingTiming.late.hint.contains("早く"))
+    }
     func testMalformedReplayRejected() {
         XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[4,3],endTick:5,score:0)))
         XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[5],endTick:5,score:0)))

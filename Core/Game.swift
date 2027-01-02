@@ -11,6 +11,20 @@ public struct Game {
     public enum Event: Equatable { case jump, landed(perfect: Bool), dodged, milestone(Int), practiceRetry, lost(Reason) }
     public struct Pad: Equatable { public var x: Double; public var color: Int; public var width: Double }
     public struct Incoming: Equatable { public var kind: Kind; public var x, velocity: Double; public var color: Int; public var width: Double; public var passed = false }
+    public enum LandingTiming: Equatable {
+        case perfect, early, late
+        public static func at(x:Double, velocity:Double)->Self {
+            if abs(x)<=11 { return .perfect }
+            return x*velocity<0 ? .early : .late
+        }
+        public var hint:String {
+            switch self {
+            case .perfect: return "お見事！"
+            case .early: return "着地成功 · 次は少し遅く"
+            case .late: return "着地成功 · 次は少し早く"
+            }
+        }
+    }
     public struct Notice: Equatable { public var text: String; public var life: Double; public var important: Bool }
     public struct Level: Equatable {
         public let name: String, speed: Double, width: Double, rest: Double, fans: Int
@@ -77,7 +91,8 @@ public struct Game {
     private mutating func say(_ text: String, important: Bool = false) { notice = Notice(text:text, life:important ? 1.45 : 0.85, important:important) }
     private mutating func land(_ pad: Incoming) -> [Event] {
         pads.append(Pad(x:pad.x,color:pad.color,width:pad.width)); incoming=nil; y=top; vy=0; airborne=false; squash=0.34; fans=0
-        let mid=abs(pad.x)<=11
+        let timing=LandingTiming.at(x:pad.x,velocity:pad.velocity)
+        let mid=timing == .perfect
         chain=mid ? chain+1 : 0
         bestChain=max(bestChain,chain)
         if mid { perfectCount += 1 }
@@ -86,7 +101,8 @@ public struct Game {
         if coaching && score==3 { say("練習完了！",important:true) }
         else if Self.ranks.contains(where:{$0.0==score}) { say("昇段・"+Self.rank(score),important:true); events.append(.milestone(score)) }
         else if score%10==0 { say("\(score)枚！",important:true); events.append(.milestone(score)) }
-        else if mid { say(chain>1 ? "お見事 ×\(chain)" : "お見事！") }
+        else if mid { say(chain>1 ? "お見事 ×\(chain)" : timing.hint) }
+        else { say(timing.hint) }
         if buffer>0 && !isPracticing { events += jump() }
         return events
     }

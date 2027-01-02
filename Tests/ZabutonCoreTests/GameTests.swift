@@ -101,4 +101,39 @@ final class GameTests: XCTestCase {
             XCTAssertGreaterThanOrEqual((a.width+b.width)/2-abs(a.x-b.x),24-0.001)
         }
     }
+
+    func testDailyCourseBoundaryAndSeed() {
+        let before=Date(timeIntervalSince1970:0)
+        XCTAssertEqual(DailyCourse.at(before).day,"1970-01-01")
+        let edge=Date(timeIntervalSince1970:15*3600)
+        XCTAssertEqual(DailyCourse.at(edge.addingTimeInterval(-1)).day,"1970-01-01")
+        XCTAssertEqual(DailyCourse.at(edge).day,"1970-01-02")
+        XCTAssertNotEqual(DailyCourse.at(edge).seed,DailyCourse.at(before).seed)
+        XCTAssertEqual(DailyCourse.at(edge).seed,DailyCourse(day:"1970-01-02").seed)
+    }
+    func testReplayMatchesDailyRunWithBufferedTaps() throws {
+        let course=DailyCourse(day:"2027-01-02")
+        var original=Game();original.start(seed:course.seed,daily:true)
+        var taps:[Int]=[];var tick=0
+        while original.mode != .result && tick<20_000 {
+            if let p=original.incoming, original.score<5, !original.airborne, -p.x/p.velocity<=0.58, -p.x/p.velocity>0 {
+                _=original.jump();taps.append(tick)
+            }
+            _=original.step(height:800);tick+=1
+        }
+        XCTAssertEqual(original.mode,.result)
+        let replay=RunReplay(seed:course.seed,guided:false,day:course.day,jumps:taps,endTick:tick,score:original.score)
+        let decoded=try JSONDecoder().decode(RunReplay.self,from:JSONEncoder().encode(replay))
+        var cursor=try XCTUnwrap(ReplayCursor(decoded))
+        var copy=Game();copy.start(seed:decoded.seed,guided:decoded.guided,daily:true)
+        while !cursor.finished && copy.mode != .result {_=cursor.advance(&copy,height:960)}
+        XCTAssertTrue(cursor.finished)
+        XCTAssertEqual(copy.mode,.result)
+        XCTAssertEqual(copy.pads,original.pads);XCTAssertEqual(copy.reason,original.reason)
+        XCTAssertEqual(copy.perfectCount,original.perfectCount)
+    }
+    func testMalformedReplayRejected() {
+        XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[4,3],endTick:5,score:0)))
+        XCTAssertNil(ReplayCursor(RunReplay(seed:1,guided:false,day:nil,jumps:[5],endTick:5,score:0)))
+    }
 }

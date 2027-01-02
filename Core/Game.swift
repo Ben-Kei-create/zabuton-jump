@@ -39,6 +39,7 @@ public struct Game {
     public private(set) var coaching = false, failureHint = ""
     private var wait = 0.7, buffer = 0.0, deathTime = 0.0, fans = 0, attemptedJump = false
     private var rng: UInt64 = 1
+    private var dailyPattern = false
     public var score: Int { pads.count }
     public var top: Double { Double(score) * Self.padHeight }
     public var level: Level { Level.at(score) }
@@ -52,8 +53,8 @@ public struct Game {
         return untilCenter >= 0.46 && untilCenter <= 0.79
     }
     public init() {}
-    public mutating func start(seed: UInt64, guided: Bool = false) {
-        self = Game(); rng = max(1, seed); mode = .playing; coaching = guided
+    public mutating func start(seed: UInt64, guided: Bool = false, daily:Bool = false) {
+        self = Game(); rng = max(1, seed); mode = .playing; coaching = guided; dailyPattern=daily
     }
     private mutating func random() -> Double { rng = 2862933555777941757 &* rng &+ 3037000493; return Double(rng >> 11) / 9007199254740992.0 }
     public mutating func jump() -> [Event] {
@@ -65,7 +66,7 @@ public struct Game {
     }
     private mutating func spawn() {
         let n = score, tuning = level
-        let side: Double = n < 3 ? 1 : (n < 20 ? (n%2==0 ? 1 : -1) : (random() < 0.5 ? -1 : 1))
+        let side: Double = dailyPattern ? (random() < 0.5 ? -1 : 1) : (n < 3 ? 1 : (n < 20 ? (n%2==0 ? 1 : -1) : (random() < 0.5 ? -1 : 1)))
         let fan = fans < tuning.fans
         let speed = fan ? max(235,min(320,tuning.speed+32)) : tuning.speed
         // The wide first blocks are intentionally slower and the entry distance is fixed.
@@ -148,4 +149,62 @@ public struct Game {
     public static let zones: [(Int, String)] = [(0,"寄席"),(30,"青空"),(50,"夕焼け"),(80,"夜空"),(120,"宇宙"),(160,"天の川"),(200,"極楽"),(250,"黄金の空"),(300,"天の高座")]
     public static func rank(_ n: Int) -> String { ranks.last(where: {$0.0 <= n})?.1 ?? "見習い" }
     public static func zone(_ n: Int) -> String { zones.last(where: {$0.0 <= n})?.1 ?? "寄席" }
+}
+
+// Stable calendar and seed, independent of locale and Swift's randomized Hasher.
+public struct DailyCourse: Equatable, Codable {
+    public let day: String
+    public var seed: UInt64 {
+        day.utf8.reduce(14695981039346656037) { ($0 ^ UInt64($1)) &* 1099511628211 }
+    }
+    public static func at(_ date: Date = Date()) -> DailyCourse {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=TimeZone(secondsFromGMT:9*3600)!
+        let c=calendar.dateComponents([.year,.month,.day],from:date)
+        return DailyCourse(day:String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!))
+    }
+    public init(day:String) { self.day=day }
+}
+
+public struct RunReplay: Codable, Equatable {
+    public static let version=1
+    public static let maxTicks=864_000
+    public static let maxInputs=20_000
+    public let format:Int
+    public let seed:UInt64
+    public let guided:Bool
+    public let day:String?
+    public let jumps:[Int]
+    public let endTick:Int
+    public let score:Int
+    public init(seed:UInt64,guided:Bool,day:String?,jumps:[Int],endTick:Int,score:Int) {
+        format=Self.version;self.seed=seed;self.guided=guided;self.day=day;self.jumps=jumps;self.endTick=endTick;self.score=score
+    }
+    public var valid:Bool {
+        format==Self.version && (1...Self.maxTicks).contains(endTick) && score>=0 &&
+        jumps.count<=Self.maxInputs && jumps.allSatisfy{(0..<endTick).contains($0)} &&
+        zip(jumps,jumps.dropFirst()).allSatisfy{$0.0<=$0.1}
+    }
+}
+
+// The recorded tap is applied BEFORE its simulation tick, including buffered
+// airborne taps. No wall-clock timing or rendering size affects game rules.
+public struct ReplayCursor {
+    public let replay:RunReplay
+    public private(set) var tick=0
+    private var nextInput=0
+    public init?(_ replay:RunReplay) {
+        guard replay.valid else{return nil}
+        self.replay=replay
+    }
+    public mutating func advance(_ game:inout Game,height:Double=640)->[Game.Event] {
+        guard tick<replay.endTick, game.mode != .result else{return []}
+        var events:[Game.Event]=[]
+        while nextInput<replay.jumps.count && replay.jumps[nextInput]==tick {
+            events += game.jump();nextInput+=1
+        }
+        events += game.step(height:height);tick+=1
+        return events
+    }
+    public var finished:Bool { tick>=replay.endTick }
 }
